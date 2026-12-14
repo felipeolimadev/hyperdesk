@@ -42,7 +42,9 @@ Other HyperOS versions and other Android phones may work but are untested.
 ## scrcpy / PC monitor (experimental)
 
 A physical DisplayPort connection is not required in this mode. Start HyperDesk and finish its
-normal setup first, then run scrcpy 5.1 from the computer:
+normal setup first. If upgrading from upstream, restart its existing shell helper
+(`adb shell killall hyperdesk_shell`, then open HyperDesk and start its helper again).
+Then run scrcpy 5.1 from the computer:
 
 ```powershell
 .\scrcpy --new-display=1920x1080/160 --vd-name=Desktop --mouse=uhid --keyboard=uhid --mouse-bind=++++ --no-vd-system-decorations --keep-active
@@ -60,6 +62,12 @@ changing scrcpy-owned UHID mappings or an already associated device. Device conn
 are reconciled periodically and associations created by HyperDesk are removed on desktop
 disconnect or app death. Actual controller delivery depends on the Android/HyperOS input
 implementation. Neither this mode nor the gamepad routing has been verified on hardware yet.
+
+The pure display-routing policy can be checked without an Android SDK:
+```bash
+kotlinc app/src/main/java/dev/hyperdesk/DesktopRouting.kt tests/DesktopRoutingTest.kt -include-runtime -d /tmp/hyperdesk-routing.jar
+java -jar /tmp/hyperdesk-routing.jar
+```
 
 ## Install
 

@@ -427,9 +427,9 @@ object ShellServer {
             }
             val unique = displayUniqueId(displayId) ?: return "0"
             val ids = im.javaClass.getMethod("getInputDeviceIds").invoke(im) as IntArray
-            val devices = ids.mapNotNull { id ->
+            val devices = ids.asSequence().mapNotNull { id ->
                 im.javaClass.getMethod("getInputDevice", Int::class.javaPrimitiveType).invoke(im, id) as? InputDevice
-            }
+            }.toList()
             val active = devices.map { it.descriptor }.toSet()
             owned.keys.toList().filter { it !in active || owned[it] != unique }.forEach(::release)
             val add = im.javaClass.getMethod("addUniqueIdAssociationByDescriptor", String::class.java, String::class.java)

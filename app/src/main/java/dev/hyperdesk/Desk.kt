@@ -216,7 +216,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** Reconcile hot-plugged inputs; leave scrcpy's own UHID port association untouched. */
     fun refreshInputs(offerTouchpad: Boolean = false) {
-        if (!helper) return
+        if (!ShellClient.connected) return
         ShellClient.request("mouse", if (Prefs.autoMouse) id else -1) { n ->
             if (svc.desk !== this) return@request
             // SDK mouse mode has no physical input device. Do not open the phone touchpad
