@@ -37,7 +37,7 @@ android {
         targetSdk = 35
         versionName = appVersionName
         versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: versionCodeOf(appVersionName)
-        buildConfigField("String", "REPO", "\"3ig/hyperdesk\"")
+        buildConfigField("String", "REPO", "\"felipeolimadev/hyperdesk\"")
         // Every phone with USB-C video output that runs HyperOS is 64-bit ARM; this keeps the other
         // architectures' copies of the TLS library (used for Wireless debugging) out of the APK.
         ndk { abiFilters += "arm64-v8a" }

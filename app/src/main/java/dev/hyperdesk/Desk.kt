@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 
 /** Everything that lives on one external display: taskbar, start menu, window bookkeeping. */
 /** [captureId] is the display screenshots are taken of: the monitor itself, which with a bridge is not [display]. */
-class Desk(val svc: DeskService, val display: Display, val captureId: Int = display.displayId) {
+class Desk(val svc: DeskService, val display: Display, val captureId: Int = display.displayId, val directScrcpy: Boolean = false) {
     val ctx: Context = svc.createDisplayContext(display)
         .createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
         .also { it.setTheme(android.R.style.Theme_DeviceDefault) }
@@ -202,7 +202,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         setXiaomiDots(false)
         decor.start()
         showTaskbar()
-        bindMice(offerTouchpad = true)
+        refreshInputs(offerTouchpad = true)
         if (Prefs.panelOff) setPanel(false)
         ShellClient.request("fixnav")
         ensureNotificationAccess()
@@ -214,15 +214,19 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private var touchpadOffered = false
 
-    /** Bind attached mice to this display; with none attached, open the phone touchpad once. */
-    private fun bindMice(offerTouchpad: Boolean) {
-        if (!Prefs.autoMouse) return
-        ShellClient.request("mouse", id) { n ->
-            if (offerTouchpad && n == "0" && Prefs.autoTouchpad && !touchpadOffered) {
+    /** Reconcile hot-plugged inputs; leave scrcpy's own UHID port association untouched. */
+    fun refreshInputs(offerTouchpad: Boolean = false) {
+        if (!helper) return
+        ShellClient.request("mouse", if (Prefs.autoMouse) id else -1) { n ->
+            if (svc.desk !== this) return@request
+            // SDK mouse mode has no physical input device. Do not open the phone touchpad
+            // automatically in scrcpy mode, even if no external mouse is listed.
+            if (!directScrcpy && Prefs.autoMouse && offerTouchpad && n == "0" && Prefs.autoTouchpad && !touchpadOffered) {
                 touchpadOffered = true
                 TouchpadActivity.open(svc)
             }
         }
+        ShellClient.request("gamepads", if (Prefs.routeGamepads) id else -1)
     }
 
     private var keyboardFor = 0L
@@ -283,6 +287,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         taskbar.hide()
         setXiaomiDots(true)
         ShellClient.request("mouse", -1)
+        ShellClient.request("gamepads", -1)
         ShellClient.request("pointer_stop")
         setMonitorIme(false)
         setDockDnd(false)
@@ -316,7 +321,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ensureNotificationAccess()
         applyScale()
         setMonitorIme(true)
-        bindMice(offerTouchpad = true)
+        refreshInputs(offerTouchpad = true)
         if (Prefs.panelOff) setPanel(false)
         refresh()
     }

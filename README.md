@@ -39,6 +39,28 @@ phone, or becomes the touchpad and keyboard.
 
 Other HyperOS versions and other Android phones may work but are untested.
 
+## scrcpy / PC monitor (experimental)
+
+A physical DisplayPort connection is not required in this mode. Start HyperDesk and finish its
+normal setup first, then run scrcpy 5.1 from the computer:
+
+```powershell
+.\scrcpy --new-display=1920x1080/160 --vd-name=Desktop --mouse=uhid --keyboard=uhid --mouse-bind=++++ --no-vd-system-decorations --keep-active
+```
+
+The recognized virtual display names are `Desktop`, `scrcpy` (the default), and
+`HyperDesk-scrcpy`. HyperDesk uses that display directly rather than creating its Android 17
+monitor bridge. Only one scrcpy session should be needed. If UHID input is problematic,
+try `--mouse=sdk --keyboard=sdk` with the same display options. The original bridge is
+retained for ordinary monitors; the named scrcpy display takes precedence when both are present.
+
+Under Behaviour, **Route gamepads to the desktop** is an opt-in experiment on Android 17.
+It attempts to associate unassigned external gamepads with the active desktop, without
+changing scrcpy-owned UHID mappings or an already associated device. Device connections
+are reconciled periodically and associations created by HyperDesk are removed on desktop
+disconnect or app death. Actual controller delivery depends on the Android/HyperOS input
+implementation. Neither this mode nor the gamepad routing has been verified on hardware yet.
+
 ## Install
 
 1. Download the latest `hyperdesk-X.Y.Z.apk` from [Releases](../../releases) on the phone and open it.

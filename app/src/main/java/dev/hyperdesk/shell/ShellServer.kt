@@ -24,7 +24,8 @@ object ShellServer {
     const val SOCKET = "hyperdesk_shell"
     const val VERSION = 1
 
-    private val associated = HashSet<String>()
+    private val associated = HashMap<String, String>()
+    private val associatedGamepads = HashMap<String, String>()
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -116,7 +117,12 @@ object ShellServer {
                 TRANSACT_REGISTER -> {
                     val client = data.readStrongBinder()
                     appLinked = true
-                    client?.linkToDeath({ appLinked = false }, 0)
+                    client?.linkToDeath({
+                        appLinked = false
+                        try { mouse(-1) } catch (_: Throwable) {}
+                        try { gamepads(-1) } catch (_: Throwable) {}
+                        try { Pointer.stop() } catch (_: Throwable) {}
+                    }, 0)
                     return true
                 }
             }
@@ -186,6 +192,7 @@ object ShellServer {
         "wmode" -> { wmode(a[1].toInt(), a[2].toInt(), Rect(a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt())); "" }
         "hide" -> { hide(a[1].toInt(), a[2] == "1"); "" }
         "mouse" -> mouse(a[1].toInt())
+        "gamepads" -> gamepads(a[1].toInt())
         "panel" -> { panel(a[1].toInt()); "" }
         "fixnav" -> fixNav()
         "display_release" -> { DesktopDisplay.release(); "" }
@@ -387,28 +394,63 @@ object ShellServer {
         return field(info, "uniqueId") as? String
     }
 
-    /** displayId < 0 removes all associations made by this server. Returns the number of pointer devices bound. */
-    private fun mouse(displayId: Int): String {
-        val remove = im.javaClass.getMethod("removeUniqueIdAssociationByDescriptor", String::class.java)
-        synchronized(associated) {
+    /** API 37 exposes the current association. Reflect to keep compileSdk 35 compatibility. */
+    private fun associatedDisplayId(dev: InputDevice): Int? = try {
+        InputDevice::class.java.getMethod("getAssociatedDisplayId").invoke(dev) as Int
+    } catch (_: Throwable) { null }
+
+    private fun mouse(displayId: Int): String = routeInputs(displayId, false)
+    private fun gamepads(displayId: Int): String = routeInputs(displayId, true)
+
+    /**
+     * Track only descriptor associations we create. Never replace scrcpy's port associations,
+     * or steal an already assigned device from another display on API 37. Gamepads are opt-in
+     * and require the association query to be available. Mouse behavior on older releases
+     * retains the original external-pointer rule.
+     */
+    private fun routeInputs(displayId: Int, controllers: Boolean): String {
+        val owned = if (controllers) associatedGamepads else associated
+        synchronized(owned) {
+            val remove = im.javaClass.getMethod("removeUniqueIdAssociationByDescriptor", String::class.java)
+            fun release(descriptor: String) {
+                try {
+                    remove.invoke(im, descriptor)
+                    owned.remove(descriptor)
+                } catch (t: Throwable) {
+                    System.err.println("input association cleanup: " + t)
+                }
+            }
             if (displayId < 0) {
-                for (d in associated) try { remove.invoke(im, d) } catch (_: Throwable) {}
-                val n = associated.size
-                associated.clear()
+                val n = owned.size
+                owned.keys.toList().forEach(::release)
                 return n.toString()
             }
-            val unique = displayUniqueId(displayId) ?: throw IllegalStateException("no display $displayId")
-            val add = im.javaClass.getMethod("addUniqueIdAssociationByDescriptor", String::class.java, String::class.java)
+            val unique = displayUniqueId(displayId) ?: return "0"
             val ids = im.javaClass.getMethod("getInputDeviceIds").invoke(im) as IntArray
+            val devices = ids.mapNotNull { id ->
+                im.javaClass.getMethod("getInputDevice", Int::class.javaPrimitiveType).invoke(im, id) as? InputDevice
+            }
+            val active = devices.map { it.descriptor }.toSet()
+            owned.keys.toList().filter { it !in active || owned[it] != unique }.forEach(::release)
+            val add = im.javaClass.getMethod("addUniqueIdAssociationByDescriptor", String::class.java, String::class.java)
             var n = 0
-            for (id in ids) {
-                val dev = im.javaClass.getMethod("getInputDevice", Int::class.javaPrimitiveType).invoke(im, id) as? InputDevice ?: continue
-                if (!dev.isExternal) continue
+            for (dev in devices) {
                 val pointer = dev.supportsSource(InputDevice.SOURCE_MOUSE) || dev.supportsSource(InputDevice.SOURCE_TOUCHPAD)
-                if (!pointer) continue
-                add.invoke(im, dev.descriptor, unique)
-                associated.add(dev.descriptor)
-                n++
+                val gamepad = dev.supportsSource(InputDevice.SOURCE_GAMEPAD) || dev.supportsSource(InputDevice.SOURCE_JOYSTICK)
+                if (controllers && (!gamepad || pointer) || !controllers && !pointer) continue
+                val current = associatedDisplayId(dev)
+                if (owned[dev.descriptor] == unique || current == displayId) { n++; continue }
+                // scrcpy itself manages its emulated devices, including its non-external UHID mouse.
+                if (!dev.isExternal || dev.name.equals("scrcpy", ignoreCase = true)) continue
+                if (current != null && current >= 0) continue
+                if (controllers && current == null) continue
+                try {
+                    add.invoke(im, dev.descriptor, unique)
+                    owned[dev.descriptor] = unique
+                    n++
+                } catch (t: Throwable) {
+                    System.err.println("input association for " + dev.name + ": " + t)
+                }
             }
             return n.toString()
         }

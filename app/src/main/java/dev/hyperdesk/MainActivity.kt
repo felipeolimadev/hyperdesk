@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
         var running by remember { mutableStateOf(DeskService.instance != null) }
         var monitor by remember { mutableStateOf<String?>(null) }
         var autoMouse by remember { mutableStateOf(Prefs.autoMouse) }
+        var routeGamepads by remember { mutableStateOf(Prefs.routeGamepads) }
         var panelOff by remember { mutableStateOf(Prefs.panelOff) }
         var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
         var scale by remember { mutableStateOf(Prefs.scale) }
@@ -386,7 +387,11 @@ class MainActivity : ComponentActivity() {
                     }
                     Toggle("Keep the mouse on the monitor", "Bind external mice and touchpads to the monitor while it is connected.", autoMouse) {
                         autoMouse = it; Prefs.autoMouse = it
-                        ShellClient.request("mouse", if (it) Sys.monitor(this@MainActivity)?.displayId ?: -1 else -1)
+                        DeskService.instance?.desk?.refreshInputs()
+                    }
+                    Toggle("Route gamepads to the desktop", "Experimental: associate unassigned external controllers with the active desktop on Android 17. Disconnecting restores normal routing.", routeGamepads) {
+                        routeGamepads = it; Prefs.routeGamepads = it
+                        DeskService.instance?.desk?.refreshInputs()
                     }
                     Toggle("Turn the phone screen off when docked", "The monitor stays on. Press the power button to bring the phone screen back.", panelOff) {
                         panelOff = it; Prefs.panelOff = it

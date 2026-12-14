@@ -32,6 +32,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
     private val tick = object : Runnable {
         override fun run() {
             desk?.refresh()
+            desk?.refreshInputs()
             // No helper yet (fresh boot, or it was killed): start it through Wireless debugging, quietly.
             if ((desk != null || bridge != null) && !ShellClient.connected) Adb.start(this@DeskService, quiet = true)
             handler.postDelayed(this, 2500)
@@ -70,22 +71,35 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     private fun isDesktopDisplay(d: Display) =
-        d.displayId != Display.DEFAULT_DISPLAY && d.flags and Display.FLAG_PRESENTATION != 0 && d.flags and Display.FLAG_PRIVATE == 0
+        d.displayId != Display.DEFAULT_DISPLAY && d.flags and Display.FLAG_PRESENTATION != 0 &&
+            d.flags and Display.FLAG_PRIVATE == 0 && d.name != "HyperDesk"
+
+    /**
+     * scrcpy owns a trusted, independent virtual display. Reusing it avoids a non-touchable
+     * bridge between the scrcpy input target and the actual desktop. Names are an explicit
+     * opt-in convention; do not bypass the bridge for arbitrary cast or mirroring displays.
+     */
+    private fun isScrcpyDisplay(d: Display): Boolean {
+        val type = runCatching { Display::class.java.getMethod("getType").invoke(d) as Int }.getOrNull()
+        // Display.TYPE_VIRTUAL = 5; getType is hidden on older SDKs.
+        return DesktopRouting.isDirectScrcpy(d.name, type)
+    }
 
     /**
      * Android 17 keeps external monitors in mirroring mode, where apps may not open. There the desk runs on a
      * desktop display of HyperDesk's own, shown on the monitor by a [Bridge].
      */
-    private fun needsBridge() = android.os.Build.VERSION.SDK_INT >= 37
-
     fun syncDisplays() {
-        val monitor = dm.displays.firstOrNull(::isDesktopDisplay)
-        if (bridge != null && bridge?.monitor?.displayId != monitor?.displayId) {
+        val candidates = dm.displays.filter(::isDesktopDisplay)
+        val monitor = candidates.firstOrNull(::isScrcpyDisplay) ?: candidates.firstOrNull()
+        val direct = monitor?.let(::isScrcpyDisplay) == true
+        val needsBridge = DesktopRouting.needsBridge(android.os.Build.VERSION.SDK_INT, direct)
+        if (bridge != null && (bridge?.monitor?.displayId != monitor?.displayId || !needsBridge)) {
             bridge?.stop()
             bridge = null
         }
         var target = monitor
-        if (monitor != null && needsBridge()) {
+        if (monitor != null && needsBridge) {
             val b = bridge ?: Bridge(this, monitor) { handler.post { syncDisplays() } }.also { bridge = it; it.start() }
             target = b.displayId.takeIf { it > 0 }?.let { dm.getDisplay(it) }
             if (b.displayId > 0 && target == null) b.displayLost()
@@ -98,7 +112,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         desk = null
         if (target != null) {
             try {
-                desk = Desk(this, target, captureId = monitor?.displayId ?: target.displayId).also { it.start() }
+                desk = Desk(this, target, captureId = monitor?.displayId ?: target.displayId, directScrcpy = direct).also { it.start() }
             } catch (e: Exception) {
                 android.util.Log.e("HyperDesk", "failed to start desk", e)
             }

@@ -27,6 +27,11 @@ object Prefs {
         get() = sp.getBoolean("autoMouse", true)
         set(v) = sp.edit().putBoolean("autoMouse", v).apply()
 
+    /** Opt in to routing unassigned external gamepads to the active desktop. */
+    var routeGamepads: Boolean
+        get() = sp.getBoolean("routeGamepads", false)
+        set(v) = sp.edit().putBoolean("routeGamepads", v).apply()
+
     /** Force every new window on the monitor to 1:1 scale instead of Xiaomi's shrunken floating window. */
     var fullScale: Boolean
         get() = sp.getBoolean("fullScale", true)
